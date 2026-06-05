@@ -19,11 +19,17 @@ INR_PER_USD = 83
 @st.cache_resource
 def load_model():
     """Load the trained PPO model."""
-    model_path = "./models/ppo_cracker_agent.zip"
+    # Resolve path relative to this script's directory for Streamlit Cloud hosting compatibility
+    dir_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    model_path = os.path.join(dir_path, "models", "ppo_cracker_agent.zip")
     if os.path.exists(model_path):
         return PPO.load(model_path)
     else:
-        st.error("❌ Model not found. Please train the model first using `python agents/train_ppo.py`")
+        # Fallback to current working directory
+        fallback_path = "./models/ppo_cracker_agent.zip"
+        if os.path.exists(fallback_path):
+            return PPO.load(fallback_path)
+        st.error(f"❌ Model not found at {model_path}. Please train the model first using `python agents/train_ppo.py`")
         return None
 
 
