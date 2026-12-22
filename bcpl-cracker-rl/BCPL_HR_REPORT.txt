@@ -71,7 +71,7 @@ HOW THIS WILL IMPROVE BCPL
      quality variations, and seasonal demand parameters.
 
 ================================================================================
-REPORT PREPARED BY: BCPL Optimization Project Lead
+REPORT PREPARED BY: ARUNABH BHATTACHARYYA
 STATUS: Production Ready & Trained Model Evaluated (d212391..7680f8c)
 DATE: June 2026
 ================================================================================

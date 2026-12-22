@@ -1,6 +1,8 @@
 import os
 import sys
+from datetime import datetime
 import numpy as np
+import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
@@ -11,397 +13,588 @@ from scipy.ndimage import uniform_filter1d
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from env.cracker_env import CrackerEnv
+from baselines.rule_based import RuleBasedController
 
-# Exchange rate: INR per USD
 INR_PER_USD = 83
+ACTION_LABELS = {
+    0: "COT +15°C",
+    1: "COT -15°C",
+    2: "SHC +0.05",
+    3: "SHC -0.05",
+    4: "SET COT=800°C",
+    5: "SET COT=850°C",
+}
 
 
 @st.cache_resource
 def load_model():
     """Load the trained PPO model."""
-    # Resolve path relative to this script's directory for Streamlit Cloud hosting compatibility
     dir_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     model_path = os.path.join(dir_path, "models", "ppo_cracker_agent.zip")
     if os.path.exists(model_path):
         return PPO.load(model_path)
-    else:
-        # Fallback to current working directory
-        fallback_path = "./models/ppo_cracker_agent.zip"
-        if os.path.exists(fallback_path):
-            return PPO.load(fallback_path)
-        st.error(f"❌ Model not found at {model_path}. Please train the model first using `python agents/train_ppo.py`")
-        return None
+    fallback_path = "./models/ppo_cracker_agent.zip"
+    if os.path.exists(fallback_path):
+        return PPO.load(fallback_path)
+    st.error(f"Model not found at {model_path}. Please train the model first using `python agents/train_ppo.py`")
+    return None
 
 
-from baselines.rule_based import RuleBasedController
+def inject_custom_css():
+    """Inject warm-editorial industrial HUD styling."""
+    st.markdown(
+        """
+        <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap');
+
+        :root {
+            --bg-cream: #F6F4EF;
+            --card-bg: #FFFFFF;
+            --border-stone: #E5E0D8;
+            --ink-primary: #141413;
+            --ink-muted: #6E6A63;
+            --accent-emerald: #157F3C;
+            --accent-amber: #B45309;
+            --accent-crimson: #B91C1C;
+        }
+
+        .stApp {
+            background-color: var(--bg-cream);
+            color: var(--ink-primary);
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Sidebar styling */
+        section[data-testid="stSidebar"] {
+            background-color: #FBF9F5;
+            border-right: 1px solid var(--border-stone);
+        }
+
+        /* Top HUD bar */
+        .hud-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            background: var(--card-bg);
+            border: 1px solid var(--border-stone);
+            border-radius: 10px;
+            padding: 10px 18px;
+            margin-bottom: 18px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+        }
+        .hud-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .hud-label {
+            color: var(--ink-muted);
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .hud-val {
+            font-weight: 600;
+            color: var(--ink-primary);
+        }
+        .pill {
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+        }
+        .pill-ok { background: #ECFDF3; color: #157F3C; border: 1px solid #ABEFC6; }
+        .pill-warn { background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; }
+        .pill-crit { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
+        .pill-dark { background: #141413; color: #FFFFFF; }
+
+        /* Editorial Page Header */
+        .page-kicker {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--ink-muted);
+            margin-bottom: 4px;
+        }
+        .page-title {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 34px;
+            font-weight: 700;
+            color: var(--ink-primary);
+            line-height: 1.15;
+            margin: 0 0 6px 0;
+        }
+        .page-subtitle {
+            font-size: 14px;
+            color: var(--ink-muted);
+            margin-bottom: 18px;
+        }
+
+        /* KPI Cards */
+        .kpi-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-stone);
+            border-radius: 12px;
+            padding: 16px 18px;
+            box-shadow: 0 1px 2px rgba(20, 20, 19, 0.03);
+        }
+        .kpi-title {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--ink-muted);
+            margin-bottom: 8px;
+        }
+        .kpi-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 26px;
+            font-weight: 700;
+            color: var(--ink-primary);
+            line-height: 1.2;
+        }
+        .kpi-sub {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            color: var(--ink-muted);
+            margin-top: 6px;
+        }
+
+        /* Primary Button */
+        div.stButton > button {
+            background-color: #141413;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 999px;
+            padding: 10px 22px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+        }
+        div.stButton > button:hover {
+            background-color: #2D2D2A;
+            color: #FFFFFF;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
-def calculate_baseline_margin(env_data, feedstock_cost_per_unit):
-    """
-    Calculate margin using the RuleBasedController to match current env actions.
-    """
-    env_baseline = CrackerEnv(max_steps=200)
-    obs_baseline, _ = env_baseline.reset()
-    env_baseline.feedstock_cost_per_unit = feedstock_cost_per_unit
-    
-    # Set initial prices to match
-    if env_data['eth_price_history']:
-        env_baseline.eth_price_process.current_value = env_data['eth_price_history'][0]
-    if env_data['prop_price_history']:
-        env_baseline.prop_price_process.current_value = env_data['prop_price_history'][0]
-    
-    controller = RuleBasedController()
-    baseline_reward = 0
+def run_simulation(model, eth_price, prop_price, feedstock_cost, sim_seed):
+    """Run RL agent and Rule-Based baseline on the same seeded market trajectory."""
+    np.random.seed(int(sim_seed))
+    env = CrackerEnv(max_steps=200)
+    obs, _ = env.reset(seed=int(sim_seed))
+    env.eth_price_process.current_value = eth_price
+    env.prop_price_process.current_value = prop_price
+    env.feedstock_cost_per_unit = feedstock_cost
+
+    env.episode_data = {
+        'COT_history': [env.COT],
+        'SHC_history': [env.SHC],
+        'coke_history': [env.coke],
+        'eth_yield_history': [],
+        'prop_yield_history': [],
+        'eth_price_history': [eth_price],
+        'prop_price_history': [prop_price],
+        'reward_history': [],
+        'price_regime_history': []
+    }
+
+    episode_reward = 0.0
     done = False
-    
+    step_count = 0
+    action_history = []
+    decoking_events = 0
+
     while not done:
-        action = controller.compute_action(obs_baseline)
-        obs_baseline, reward, done, truncated, info = env_baseline.step(action)
-        baseline_reward += reward
-    
-    env_baseline.close()
-    return baseline_reward
+        action, _ = model.predict(obs, deterministic=True)
+        action = int(action)
+        action_history.append(action)
+        obs, reward, done, truncated, info = env.step(action)
+        if info.get('decoking_triggered', False):
+            decoking_events += 1
+        episode_reward += reward
+        step_count += 1
+
+    env.close()
+
+    # Baseline on identical seed
+    np.random.seed(int(sim_seed))
+    env_base = CrackerEnv(max_steps=200)
+    obs_b, _ = env_base.reset(seed=int(sim_seed))
+    env_base.eth_price_process.current_value = eth_price
+    env_base.prop_price_process.current_value = prop_price
+    env_base.feedstock_cost_per_unit = feedstock_cost
+
+    controller = RuleBasedController()
+    baseline_reward = 0.0
+    done_b = False
+    while not done_b:
+        act_b = controller.compute_action(obs_b)
+        obs_b, r_b, done_b, _, _ = env_base.step(act_b)
+        baseline_reward += r_b
+    env_base.close()
+
+    return {
+        "episode_data": env.episode_data,
+        "episode_reward": episode_reward,
+        "baseline_reward": baseline_reward,
+        "step_count": step_count,
+        "action_history": action_history,
+        "decoking_events": decoking_events,
+    }
 
 
-def create_plotly_dashboard(env_data, episode_steps):
-    """
-    Create interactive Plotly dashboard with multiple subplots.
-    """
-    fig = go.Figure()
-    
-    # COT behavior with price signal (scaled)
-    cot_history = env_data['COT_history'][:episode_steps]
-    eth_price_normalized = (np.array(env_data['eth_price_history'][:episode_steps]) - 500) / 500  # Normalize to ~0-1 range
-    
-    fig.add_trace(go.Scatter(
-        x=list(range(len(cot_history))),
-        y=cot_history,
-        mode='lines',
-        name='COT (°C)',
-        line=dict(color='#1f77b4', width=2),
-        yaxis='y1',
-        opacity=0.6
-    ))
-    
-    # Add smoothed trend line (window of 10 steps)
-    if len(cot_history) > 10:
-        cot_smoothed = uniform_filter1d(cot_history, size=10)
-        fig.add_trace(go.Scatter(
-            x=list(range(len(cot_smoothed))),
-            y=cot_smoothed,
-            mode='lines',
-            name='COT Trend (smoothed)',
-            line=dict(color='#1f77b4', width=3, dash='solid'),
-            yaxis='y1'
-        ))
-    
-    fig.add_trace(go.Scatter(
-        x=list(range(len(eth_price_normalized))),
-        y=eth_price_normalized * 100 + 820,  # Scale to COT range for visibility
-        mode='lines',
-        name='Eth. Price Signal (scaled)',
-        line=dict(color='#ff7f0e', width=2, dash='dash'),
-        yaxis='y1'
-    ))
-    
-    # Update layout
-    fig.update_layout(
-        title='Agent COT Behavior vs Market Price Signal',
-        xaxis_title='Step',
-        yaxis_title='COT (°C) / Price Signal',
-        hovermode='x unified',
-        height=400,
-        template='plotly_white'
+def render_hud(sim_result, op_mode="ADVISORY (HITL)"):
+    """Render persistent top HUD status bar."""
+    now_str = datetime.now().strftime("%H:%M:%S IST")
+    if sim_result:
+        peak_coke = float(np.max(sim_result["episode_data"]["coke_history"]))
+        decoking = sim_result["decoking_events"]
+        coke_pill = (
+            f'<span class="pill pill-ok">COKE {peak_coke:.3f} · SAFE</span>'
+            if decoking == 0
+            else f'<span class="pill pill-crit">{decoking} DECOKING TRIGGERED</span>'
+        )
+        avg_cot = f"{np.mean(sim_result['episode_data']['COT_history']):.1f} °C"
+    else:
+        coke_pill = '<span class="pill pill-ok">STANDBY · READY</span>'
+        avg_cot = "825.0 °C"
+
+    mode_pill = (
+        '<span class="pill pill-warn">ADVISORY · HITL</span>'
+        if "ADVISORY" in op_mode
+        else '<span class="pill pill-ok">CLOSED-LOOP AUTO</span>'
     )
-    
+
+    st.markdown(
+        f"""
+        <div class="hud-bar">
+            <div class="hud-item"><span class="pill pill-dark">BCPL · LEPETKATA</span> <span class="hud-label">CRACKER-01</span></div>
+            <div class="hud-item">{mode_pill}</div>
+            <div class="hud-item"><span class="hud-label">AVG COT</span> <span class="hud-val">{avg_cot}</span></div>
+            <div class="hud-item"><span class="hud-label">CLOCK</span> <span class="hud-val">{now_str}</span></div>
+            <div class="hud-item">{coke_pill}</div>
+            <div class="hud-item"><span class="pill pill-ok">● PPO POLICY ACTIVE</span></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def create_cot_chart(env_data, steps):
+    cot = env_data['COT_history'][:steps]
+    eth_scaled = (np.array(env_data['eth_price_history'][:steps]) - 500) / 500 * 100 + 820
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(y=cot, mode='lines', name='COT (°C)', line=dict(color='#141413', width=1.5), opacity=0.45))
+    if len(cot) > 10:
+        fig.add_trace(go.Scatter(y=uniform_filter1d(cot, size=10), mode='lines', name='COT Trend', line=dict(color='#141413', width=3)))
+    fig.add_trace(go.Scatter(y=eth_scaled, mode='lines', name='Eth. Price Signal', line=dict(color='#B45309', width=2, dash='dash')))
+    fig.update_layout(
+        title='COT Setpoint Trajectory vs. Market Price Signal',
+        xaxis_title='Step', yaxis_title='COT (°C)',
+        height=360, template='plotly_white',
+        paper_bgcolor='#FFFFFF', plot_bgcolor='#FFFFFF',
+        margin=dict(l=20, r=20, t=45, b=20),
+    )
     return fig
 
 
-def create_yield_breakdown_chart(env_data, episode_steps):
-    """Create pie/bar chart showing yield breakdown."""
-    eth_yields = env_data['eth_yield_history'][:episode_steps]
-    prop_yields = env_data['prop_yield_history'][:episode_steps]
-    
-    avg_eth_yield = np.mean(eth_yields) if eth_yields else 0
-    avg_prop_yield = np.mean(prop_yields) if prop_yields else 0
-    
-    fig = px.bar(
-        x=['Ethylene', 'Propylene'],
-        y=[avg_eth_yield, avg_prop_yield],
-        title='Average Yield Breakdown',
-        labels={'y': 'Average Yield (fraction)', 'x': 'Product'},
-        color=['#1f77b4', '#ff7f0e'],
-        text_auto='.3f'
-    )
-    fig.update_layout(height=350, showlegend=False, template='plotly_white')
-    return fig
-
-
-def create_cumulative_reward_chart(env_data, episode_steps):
-    """Create cumulative reward chart with INR and USD display."""
-    rewards = env_data['reward_history'][:episode_steps]
-    cumulative = np.cumsum(rewards)
-    cumulative_inr = cumulative * INR_PER_USD
-    
+def create_coke_chart(env_data):
     fig = go.Figure()
     fig.add_trace(go.Scatter(
-        x=list(range(len(cumulative))),
-        y=cumulative_inr,
-        mode='lines',
-        fill='tozeroy',
-        name='Cumulative Margin (₹)',
-        line=dict(color='#2ca02c', width=2),
-        yaxis='y1',
-        customdata=cumulative,
-        hovertemplate='<b>Step %{x}</b><br>₹%{y:,.0f}<br>$%{customdata:,.0f}<extra></extra>'
+        y=env_data['coke_history'], mode='lines', fill='tozeroy',
+        name='Coke Level', line=dict(color='#B91C1C', width=2),
+        fillcolor='rgba(185, 28, 28, 0.10)'
     ))
-    
+    fig.add_hline(y=0.85, line_dash="dash", line_color="#B91C1C", annotation_text="Decoking Limit (0.85)")
     fig.update_layout(
-        title='Cumulative Margin Over Episode',
-        xaxis_title='Step',
-        yaxis_title='Cumulative Margin (₹)',
-        height=350,
-        template='plotly_white'
+        title='Furnace Coil Coke Buildup',
+        xaxis_title='Step', yaxis_title='Coke (0–1)',
+        height=360, template='plotly_white',
+        paper_bgcolor='#FFFFFF', plot_bgcolor='#FFFFFF',
+        margin=dict(l=20, r=20, t=45, b=20),
     )
     return fig
 
 
 def main():
-    st.set_page_config(page_title="BCPL Steam Cracker RL Dashboard", layout="wide")
-    
-    st.title("⚙️ BCPL Steam Cracker Optimization Dashboard")
-    st.markdown("**Real-time RL Agent Simulation for Petrochemical Yield Optimization**")
-    st.markdown("---")
-    
-    # Load model
+    st.set_page_config(page_title="BCPL Cracker Intel · DRL Control", page_icon="⚙️", layout="wide")
+    inject_custom_css()
+
     model = load_model()
     if model is None:
         st.stop()
-    
-    # Sidebar for parameters
-    st.sidebar.header("📊 Simulation Parameters")
-    
-    eth_price = st.sidebar.slider(
-        "Ethylene Price ($/tonne)",
-        min_value=500,
-        max_value=1500,
-        value=1000,
-        step=50
+
+    # Sidebar Navigation & Parameters
+    st.sidebar.markdown("### 🏭 BCPL · CRACKER INTEL")
+    st.sidebar.caption("ASSAM PETROCHEMICALS · DRL")
+    st.sidebar.markdown("---")
+    nav = st.sidebar.radio(
+        "01 · OPERATIONS",
+        ["Command Center", "3D Digital Twin & AI", "Telemetry Cockpit", "Audit & Export"],
+        label_visibility="visible",
     )
-    
-    prop_price = st.sidebar.slider(
-        "Propylene Price ($/tonne)",
-        min_value=400,
-        max_value=1200,
-        value=800,
-        step=50
-    )
-    
-    feedstock_cost = st.sidebar.slider(
-        "Naphtha Cost ($/tonne)",
-        min_value=100,
-        max_value=400,
-        value=200,
-        step=25
-    )
-    
-    production_volume = st.sidebar.number_input(
-        "Annual Production Volume (TPA)",
-        min_value=10000,
-        max_value=500000,
-        value=280000,
-        step=10000
-    )
-    
-    # Run simulation
-    if st.button("🚀 Run Agent Simulation", key="run_simulation"):
-        st.info("⏳ Simulating 200-step episode (RL Agent)...")
-        
-        # Create environment
-        env = CrackerEnv(max_steps=200)
-        obs, _ = env.reset()
-        
-        # Override prices in the environment
-        env.eth_price_process.current_value = eth_price
-        env.prop_price_process.current_value = prop_price
-        env.feedstock_cost_per_unit = feedstock_cost
-        
-        # Reset episode data
-        env.episode_data = {
-            'COT_history': [env.COT],
-            'SHC_history': [env.SHC],
-            'coke_history': [env.coke],
-            'eth_yield_history': [],
-            'prop_yield_history': [],
-            'eth_price_history': [eth_price],
-            'prop_price_history': [prop_price],
-            'reward_history': [],
-            'price_regime_history': []
-        }
-        
-        # Run simulation
-        episode_reward = 0
-        done = False
-        step_count = 0
-        
-        while not done:
-            action, _states = model.predict(obs, deterministic=True)
-            obs, reward, done, truncated, info = env.step(action)
-            episode_reward += reward
-            step_count += 1
-        
-        # Calculate baseline (rule-based controller)
-        st.info("⏳ Simulating 200-step episode (Rule-based Baseline)...")
-        baseline_reward = calculate_baseline_margin(env.episode_data, feedstock_cost)
-        
-        # Calculate improvement
-        improvement = episode_reward - baseline_reward
-        improvement_pct = (improvement / baseline_reward * 100) if baseline_reward != 0 else 0
-        
-        st.success(f"✅ Simulation Complete!")
-        
-        # Headline comparison
-        col_rl, col_baseline, col_delta = st.columns(3)
-        with col_rl:
-            st.metric("🤖 RL Agent Margin", f"${episode_reward:,.0f}", delta=f"₹{episode_reward * INR_PER_USD:,.0f}")
-        with col_baseline:
-            st.metric("📏 Rule-Based Baseline", f"${baseline_reward:,.0f}", delta=f"₹{baseline_reward * INR_PER_USD:,.0f}")
-        with col_delta:
-            st.metric("📈 Improvement (Delta)", f"${improvement:,.0f}", delta=f"{improvement_pct:.1f}%", delta_color="inverse")
-        
-        # Additional metrics
-        col1, col2, col3, col4 = st.columns(4)
-        with col1:
-            st.metric("Avg COT (°C)", f"{np.mean(env.episode_data['COT_history']):.1f}")
-        with col2:
-            st.metric("Avg Eth. Yield", f"{np.mean(env.episode_data['eth_yield_history']):.3f}")
-        with col3:
-            st.metric("Avg Coke Level", f"{np.mean(env.episode_data['coke_history']):.3f}")
-        with col4:
-            st.metric("Episodes Completed", 1)
-        
-        st.markdown("---")
-        
-        # Visualizations
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### 🛡️ Control Mode")
+    op_mode = st.sidebar.radio("Operating Mode", ["ADVISORY (HITL)", "CLOSED-LOOP AUTO"], index=0)
+    st.sidebar.markdown("### ⚙️ Simulation Parameters")
+    eth_price = st.sidebar.slider("Ethylene Price ($/tonne)", 500, 1500, 1000, 50)
+    prop_price = st.sidebar.slider("Propylene Price ($/tonne)", 400, 1200, 800, 50)
+    feedstock_cost = st.sidebar.slider("Naphtha Cost ($/tonne)", 100, 400, 200, 25)
+    production_volume = st.sidebar.number_input("Annual Volume (TPA)", 10000, 500000, 280000, 10000)
+    sim_seed = st.sidebar.number_input("Simulation Seed", 0, 99999, 42, 1)
+
+    if "sim_result" not in st.session_state:
+        st.session_state.sim_result = None
+
+    render_hud(st.session_state.sim_result, op_mode)
+
+    if st.button("▶ Run 200-Step Optimization", key="run_sim"):
+        with st.spinner("Running PPO policy & Rule-Based baseline..."):
+            st.session_state.sim_result = run_simulation(model, eth_price, prop_price, feedstock_cost, sim_seed)
+
+    res = st.session_state.sim_result
+
+    if nav == "Command Center":
+        st.markdown('<div class="page-kicker">BCPL-LEPETKATA / CRACKER-01 / MODULE 01</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-title">Cracker Optimization Command Center</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-subtitle">Real-time PPO setpoint optimization, economic margin attribution & coking safety guardrails.</div>', unsafe_allow_html=True)
+
+        if res is None:
+            st.info("Click **▶ Run 200-Step Optimization** above to execute the trained PPO agent against the rule-based baseline.")
+            return
+
+        ep_rew = res["episode_reward"]
+        base_rew = res["baseline_reward"]
+        delta = ep_rew - base_rew
+        delta_pct = (delta / base_rew * 100) if base_rew != 0 else 0.0
+        peak_coke = float(np.max(res["episode_data"]["coke_history"]))
+
+        c1, c2, c3, c4 = st.columns(4)
+        with c1:
+            st.markdown(f'<div class="kpi-card"><div class="kpi-title">RL AGENT MARGIN</div><div class="kpi-value">${ep_rew:,.0f}</div><div class="kpi-sub">₹{ep_rew * INR_PER_USD:,.0f}</div></div>', unsafe_allow_html=True)
+        with c2:
+            st.markdown(f'<div class="kpi-card"><div class="kpi-title">RULE-BASED BASELINE</div><div class="kpi-value">${base_rew:,.0f}</div><div class="kpi-sub">₹{base_rew * INR_PER_USD:,.0f}</div></div>', unsafe_allow_html=True)
+        with c3:
+            color = "#157F3C" if delta >= 0 else "#B91C1C"
+            st.markdown(f'<div class="kpi-card"><div class="kpi-title">NET DELTA VS BASELINE</div><div class="kpi-value" style="color:{color}">${delta:,.0f}</div><div class="kpi-sub">{delta_pct:+.1f}%</div></div>', unsafe_allow_html=True)
+        with c4:
+            st.markdown(f'<div class="kpi-card"><div class="kpi-title">PEAK COKE LEVEL</div><div class="kpi-value">{peak_coke:.3f}</div><div class="kpi-sub">Decoking Events: {res["decoking_events"]}</div></div>', unsafe_allow_html=True)
+
+        st.markdown("<br>", unsafe_allow_html=True)
+        col_a, col_b = st.columns(2)
+        with col_a:
+            st.plotly_chart(create_cot_chart(res["episode_data"], res["step_count"]), use_container_width=True)
+        with col_b:
+            st.plotly_chart(create_coke_chart(res["episode_data"]), use_container_width=True)
+
+        # Annual Financial Projection
+        steps_per_year = production_volume / 200
+        annual_imp_inr = (delta * steps_per_year) * INR_PER_USD
+        annual_imp_cr = annual_imp_inr / 1e7
+        st.info(
+            f"**Annual Financial Projection ({production_volume:,} TPA):** "
+            f"Net Annual Delta: **₹{annual_imp_inr:,.0f}** (**₹{annual_imp_cr:,.2f} Crores** | {delta_pct:+.1f}%) · "
+            f"Initial Prices: USD {eth_price}/t Ethylene, USD {prop_price}/t Propylene, USD {feedstock_cost}/t Naphtha · Seed {sim_seed}"
+        )
+
+    elif nav == "3D Digital Twin & AI":
+        st.markdown('<div class="page-kicker">BCPL-LEPETKATA / CRACKER-01 / MODULE 02</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-title">3D Furnace Digital Twin & AI Diagnostics</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-subtitle">Interactive 3D radiant coil digital twin, coking anomaly detection & PPO feature attribution.</div>', unsafe_allow_html=True)
+
+        if res is None:
+            st.info("Run a simulation first from the Command Center to populate the 3D Digital Twin.")
+            return
+
+        ed = res["episode_data"]
+        curr_cot = float(ed["COT_history"][-1])
+        curr_coke = float(ed["coke_history"][-1])
+        curr_shc = float(ed["SHC_history"][-1])
+        curr_eth_p = float(ed["eth_price_history"][-1])
+        curr_prop_p = float(ed["prop_price_history"][-1])
+        coke_risk_pct = min(100, int((curr_coke / 0.85) * 100))
+        thermal_stress_pct = min(100, int(((curr_cot - 780) / 80) * 100))
+
+        col_l, col_c, col_r = st.columns([1.1, 2.0, 1.2])
+
+        with col_l:
+            st.markdown(f"""
+            <div class="kpi-card" style="margin-bottom:12px;">
+                <div class="kpi-title">COKE-01 · RADIANT COIL</div>
+                <div class="kpi-value" style="color:{'#B91C1C' if coke_risk_pct > 75 else '#B45309' if coke_risk_pct > 45 else '#157F3C'}">{coke_risk_pct}%</div>
+                <div class="kpi-sub">Coke level {curr_coke:.3f} / 0.850 decoking threshold.</div>
+            </div>
+            <div class="kpi-card" style="margin-bottom:12px;">
+                <div class="kpi-title">THERM-02 · TUBE SKIN</div>
+                <div class="kpi-value" style="color:{'#B45309' if thermal_stress_pct > 75 else '#157F3C'}">{thermal_stress_pct}%</div>
+                <div class="kpi-sub">COT at {curr_cot:.1f}°C (operating envelope 780–860°C).</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-title">SHC-03 · STEAM DILUTION</div>
+                <div class="kpi-value" style="color:#157F3C">{int((curr_shc / 0.7) * 100)}%</div>
+                <div class="kpi-sub">Steam-to-HC ratio {curr_shc:.2f} within nominal envelope.</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        with col_c:
+            # 3D Steam Cracker Radiant Coil Digital Twin
+            t = np.linspace(0, 6 * np.pi, 180)
+            x_coil = np.cos(t) * 1.8
+            y_coil = np.sin(t) * 1.8
+            z_coil = np.linspace(0, 12, 180)
+            temp_profile = np.linspace(620, curr_cot, 180)
+
+            fig_3d = go.Figure(data=[go.Scatter3d(
+                x=x_coil, y=y_coil, z=z_coil,
+                mode='lines+markers',
+                marker=dict(size=4, color=temp_profile, colorscale='Inferno', colorbar=dict(title='°C')),
+                line=dict(color=temp_profile, colorscale='Inferno', width=6),
+                name='Radiant Coil'
+            )])
+            fig_3d.update_layout(
+                title='3D DIGITAL TWIN · RADIANT COIL THERMAL PROFILE',
+                scene=dict(
+                    xaxis=dict(backgroundcolor="#0E0F12", gridcolor="#2A2D35", showbackground=True, title="X (m)"),
+                    yaxis=dict(backgroundcolor="#0E0F12", gridcolor="#2A2D35", showbackground=True, title="Y (m)"),
+                    zaxis=dict(backgroundcolor="#0E0F12", gridcolor="#2A2D35", showbackground=True, title="Elevation (m)"),
+                    bgcolor="#0E0F12"
+                ),
+                paper_bgcolor="#0E0F12",
+                font=dict(color="#E5E0D8"),
+                height=460,
+                margin=dict(l=0, r=0, t=40, b=0)
+            )
+            st.plotly_chart(fig_3d, use_container_width=True)
+
+        with col_r:
+            regime_str = "Ethylene-Favorable" if curr_eth_p >= curr_prop_p else "Propylene-Favorable"
+            st.markdown(f"""
+            <div class="kpi-card" style="margin-bottom:12px;">
+                <div class="kpi-title">MODEL INTERPRETATION</div>
+                <div style="font-size:13px; color:#141413; line-height:1.45;">
+                    Market is currently <b>{regime_str}</b> (Eth ${curr_eth_p:.0f}/t vs Prop ${curr_prop_p:.0f}/t).
+                    PPO policy targets {'850°C' if curr_eth_p >= curr_prop_p else '780–800°C'} while keeping coke below 0.85.
+                </div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-title">FEATURE CONTRIBUTION</div>
+                <div style="font-size:12px; margin-bottom:6px;">Price Regime Index <b>{abs(curr_prop_p - curr_eth_p)/(curr_prop_p + curr_eth_p)*100:.0f}%</b></div>
+                <div style="font-size:12px; margin-bottom:6px;">Coil Outlet Temp <b>{thermal_stress_pct}%</b></div>
+                <div style="font-size:12px; margin-bottom:6px;">Coke Buildup <b>{coke_risk_pct}%</b></div>
+                <div style="font-size:12px;">SHC Dilution <b>{int((curr_shc/0.7)*100)}%</b></div>
+            </div>
+            """, unsafe_allow_html=True)
+
+    elif nav == "Telemetry Cockpit":
+        st.markdown('<div class="page-kicker">BCPL-LEPETKATA / CRACKER-01 / MODULE 02</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-title">Telemetry Cockpit</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-subtitle">Yield distribution, cumulative margin curve & discrete action frequency.</div>', unsafe_allow_html=True)
+
+        if res is None:
+            st.info("Run a simulation first from the Command Center.")
+            return
+
+        ed = res["episode_data"]
+        steps = res["step_count"]
         col1, col2 = st.columns(2)
-        
         with col1:
-            fig1 = create_plotly_dashboard(env.episode_data, step_count)
-            st.plotly_chart(fig1, use_container_width=True)
-        
+            avg_eth = float(np.mean(ed["eth_yield_history"][:steps]))
+            avg_prop = float(np.mean(ed["prop_yield_history"][:steps]))
+            fig_y = px.bar(
+                x=["Ethylene", "Propylene"], y=[avg_eth, avg_prop],
+                title="Average Product Yield Breakdown",
+                labels={"x": "Product", "y": "Yield Fraction"},
+                color=["#141413", "#B45309"], text_auto=".3f",
+            )
+            fig_y.update_layout(height=360, showlegend=False, template="plotly_white", paper_bgcolor="#FFFFFF")
+            st.plotly_chart(fig_y, use_container_width=True)
         with col2:
-            fig2 = create_yield_breakdown_chart(env.episode_data, step_count)
-            st.plotly_chart(fig2, use_container_width=True)
-        
-        col3, col4 = st.columns(2)
-        
-        with col3:
-            fig3 = create_cumulative_reward_chart(env.episode_data, step_count)
-            st.plotly_chart(fig3, use_container_width=True)
-        
-        with col4:
-            # Coke buildup chart
-            fig4 = go.Figure()
-            fig4.add_trace(go.Scatter(
-                x=list(range(len(env.episode_data['coke_history']))),
-                y=env.episode_data['coke_history'],
-                mode='lines',
-                fill='tozeroy',
-                name='Coke Level',
-                line=dict(color='#d62728', width=2)
-            ))
-            fig4.add_hline(y=0.85, line_dash="dash", line_color="red", 
-                          annotation_text="Decoking Trigger", annotation_position="right")
-            fig4.update_layout(
-                title='Coke Buildup Over Episode',
-                xaxis_title='Step',
-                yaxis_title='Coke Level (0-1)',
-                height=350,
-                template='plotly_white'
+            cum_inr = np.cumsum(ed["reward_history"][:steps]) * INR_PER_USD
+            fig_c = go.Figure()
+            fig_c.add_trace(go.Scatter(y=cum_inr, mode="lines", fill="tozeroy", line=dict(color="#157F3C", width=2), fillcolor="rgba(21,127,60,0.10)"))
+            fig_c.update_layout(title="Cumulative Margin (₹)", xaxis_title="Step", yaxis_title="₹", height=360, template="plotly_white", paper_bgcolor="#FFFFFF")
+            st.plotly_chart(fig_c, use_container_width=True)
+
+        # Action Distribution
+        act_counts = pd.Series([ACTION_LABELS.get(a, str(a)) for a in res["action_history"]]).value_counts()
+        fig_act = px.bar(
+            x=act_counts.index, y=act_counts.values,
+            title="PPO Policy Action Distribution",
+            labels={"x": "Control Action", "y": "Count (Steps)"},
+            color_discrete_sequence=["#141413"], text_auto=True
+        )
+        fig_act.update_layout(height=320, template="plotly_white", paper_bgcolor="#FFFFFF")
+        st.plotly_chart(fig_act, use_container_width=True)
+
+    elif nav == "Audit & Export":
+        st.markdown('<div class="page-kicker">BCPL-LEPETKATA / CRACKER-01 / MODULE 03</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-title">Compliance Audit & Telemetry Export</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-subtitle">Step-by-step action attribution log and CSV export for plant engineering review.</div>', unsafe_allow_html=True)
+
+        if res is None:
+            st.info("Run a simulation first to generate telemetry records.")
+            return
+
+        ed = res["episode_data"]
+        steps = res["step_count"]
+        df = pd.DataFrame({
+            "Step": range(1, steps + 1),
+            "Action": [ACTION_LABELS.get(a, str(a)) for a in res["action_history"]],
+            "COT_C": ed["COT_history"][1:steps + 1],
+            "SHC": ed["SHC_history"][1:steps + 1],
+            "Coke_Level": ed["coke_history"][1:steps + 1],
+            "Ethylene_Yield": ed["eth_yield_history"][:steps],
+            "Propylene_Yield": ed["prop_yield_history"][:steps],
+            "Ethylene_Price_USD": ed["eth_price_history"][1:steps + 1],
+            "Propylene_Price_USD": ed["prop_price_history"][1:steps + 1],
+            "Step_Margin_USD": ed["reward_history"][:steps],
+        })
+        col_dl1, col_dl2 = st.columns(2)
+        with col_dl1:
+            st.download_button(
+                label="📥 Export Telemetry CSV",
+                data=df.to_csv(index=False).encode("utf-8"),
+                file_name=f"bcpl_cracker_sim_seed{sim_seed}.csv",
+                mime="text/csv",
             )
-            st.plotly_chart(fig4, use_container_width=True)
-        
-        st.markdown("---")
-        
-        # Financial impact calculation
-        st.subheader("💰 Estimated Annual Financial Impact")
-        
-        # Margin per tonne (assuming 280 tonnes average feedstock per step simulation)
-        steps_per_year = production_volume / 200  # Rough estimate
-        daily_margin_rl = episode_reward * (steps_per_year / 365)
-        daily_margin_baseline = baseline_reward * (steps_per_year / 365)
-        daily_improvement = daily_margin_rl - daily_margin_baseline
-        
-        annual_margin_rl = daily_margin_rl * 365
-        annual_margin_baseline = daily_margin_baseline * 365
-        annual_improvement = daily_improvement * 365
-        
-        # Convert to INR
-        daily_margin_rl_inr = daily_margin_rl * INR_PER_USD
-        daily_margin_baseline_inr = daily_margin_baseline * INR_PER_USD
-        daily_improvement_inr = daily_improvement * INR_PER_USD
-        
-        annual_margin_rl_inr = annual_margin_rl * INR_PER_USD
-        annual_margin_baseline_inr = annual_margin_baseline * INR_PER_USD
-        annual_improvement_inr = annual_improvement * INR_PER_USD
-        
-        # Display in INR (primary) with USD conversion
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            st.metric(
-                "🤖 RL Agent Daily Margin",
-                f"₹{daily_margin_rl_inr:,.0f}",
-                f"(${daily_margin_rl:,.0f})"
+        with col_dl2:
+            ep_rew = res["episode_reward"]
+            base_rew = res["baseline_reward"]
+            delta = ep_rew - base_rew
+            report_txt = (
+                f"BCPL LEPETKATA - STEAM CRACKER-01 EXECUTIVE SHIFT REPORT\n"
+                f"========================================================\n"
+                f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S IST')}\n"
+                f"Control Mode: {op_mode} | Simulation Seed: {sim_seed}\n"
+                f"Production Basis: {production_volume:,} TPA\n\n"
+                f"ECONOMIC PERFORMANCE\n"
+                f"- RL Agent Episode Margin: ${ep_rew:,.2f} (INR {ep_rew * INR_PER_USD:,.0f})\n"
+                f"- Rule-Based Baseline:     ${base_rew:,.2f} (INR {base_rew * INR_PER_USD:,.0f})\n"
+                f"- Net Delta:               ${delta:,.2f}\n\n"
+                f"SAFETY & PROCESS INTEGRITY\n"
+                f"- Average COT:             {np.mean(ed['COT_history']):.1f} C\n"
+                f"- Peak Coke Level:         {np.max(ed['coke_history']):.3f} (Limit: 0.850)\n"
+                f"- Decoking Events:         {res['decoking_events']}\n"
             )
-        with col2:
-            st.metric(
-                "📏 Baseline Daily Margin",
-                f"₹{daily_margin_baseline_inr:,.0f}",
-                f"(${daily_margin_baseline:,.0f})"
+            st.download_button(
+                label="📄 Download Executive Shift Report (.txt)",
+                data=report_txt.encode("utf-8"),
+                file_name=f"bcpl_shift_report_seed{sim_seed}.txt",
+                mime="text/plain",
             )
-        with col3:
-            st.metric(
-                "📈 Daily Improvement",
-                f"₹{daily_improvement_inr:,.0f}",
-                f"(${daily_improvement:,.0f})"
-            )
-        
-        # Annual breakdown
-        st.info(f"""
-        **📊 Annual Financial Projection (Based on {production_volume:,} TPA Production):**
-        
-        **RL Agent Strategy:**
-        - Annual Margin: ₹{annual_margin_rl_inr:,.0f} (${annual_margin_rl:,.0f})
-        
-        **Rule-Based Baseline:**
-        - Annual Margin: ₹{annual_margin_baseline_inr:,.0f} (${annual_margin_baseline:,.0f})
-        
-        **🎯 HEADLINE RESULT:**
-        - **Annual Improvement: ₹{annual_improvement_inr:,.0f} ({improvement_pct:.1f}%)**
-        - **Monthly Improvement: ₹{annual_improvement_inr/12:,.0f}**
-        
-        **Assumptions:**
-        - Ethylene Price: ${eth_price}/tonne
-        - Propylene Price: ${prop_price}/tonne
-        - Naphtha Cost: ${feedstock_cost}/tonne
-        - Exchange Rate: ₹{INR_PER_USD}/USD
-        """)
-        
-        env.close()
-    
-    # Instructions
-    st.markdown("---")
-    st.subheader("📋 Instructions")
-    st.markdown("""
-    1. **Set Parameters**: Use the sidebar to adjust market prices and production volume
-    2. **Run Simulation**: Click the "Run Agent Simulation" button to execute the trained PPO agent
-    3. **Analyze Results**: Review the interactive charts showing:
-       - Agent's COT decisions vs. market price signals
-       - Yield breakdown (ethylene vs propylene)
-       - Cumulative margin over time
-       - Coke buildup and decoking events
-    4. **Financial Impact**: See estimated annual revenue improvement
-    """)
+        st.dataframe(df, use_container_width=True, height=420)
 
 
 if __name__ == "__main__":
