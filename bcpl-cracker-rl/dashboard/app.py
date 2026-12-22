@@ -1,6 +1,7 @@
 import os
 import sys
 from datetime import datetime
+import requests
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -349,9 +350,28 @@ def main():
     st.sidebar.markdown("### 🛡️ Control Mode")
     op_mode = st.sidebar.radio("Operating Mode", ["ADVISORY (HITL)", "CLOSED-LOOP AUTO"], index=0)
     st.sidebar.markdown("### ⚙️ Simulation Parameters")
-    eth_price = st.sidebar.slider("Ethylene Price ($/tonne)", 500, 1500, 1000, 50)
-    prop_price = st.sidebar.slider("Propylene Price ($/tonne)", 400, 1200, 800, 50)
-    feedstock_cost = st.sidebar.slider("Naphtha Cost ($/tonne)", 100, 400, 200, 25)
+    if st.sidebar.button("🌐 Fetch Live Market Prices", key="fetch_prices"):
+        try:
+            r = requests.get(
+                "https://query1.finance.yahoo.com/v8/finance/chart/BZ=F?interval=1d&range=1d",
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=5,
+            )
+            brent = float(r.json()["chart"]["result"][0]["meta"]["regularMarketPrice"])
+            # Standard petrochemical crack-spread proxy from Brent ($/bbl -> $/tonne)
+            naphtha_est = int(np.clip(round(brent * 7.33 / 25) * 25, 100, 400))
+            eth_est = int(np.clip(round((brent * 12.5) / 50) * 50, 500, 1500))
+            prop_est = int(np.clip(round((brent * 10.2) / 50) * 50, 400, 1200))
+            st.session_state["eth_slider"] = eth_est
+            st.session_state["prop_slider"] = prop_est
+            st.session_state["naphtha_slider"] = naphtha_est
+            st.sidebar.success(f"Brent: ${brent:.2f}/bbl → Updated!")
+        except Exception:
+            st.sidebar.warning("Live feed unavailable; using manual sliders.")
+
+    eth_price = st.sidebar.slider("Ethylene Price ($/tonne)", 500, 1500, st.session_state.get("eth_slider", 1000), 50, key="eth_slider")
+    prop_price = st.sidebar.slider("Propylene Price ($/tonne)", 400, 1200, st.session_state.get("prop_slider", 800), 50, key="prop_slider")
+    feedstock_cost = st.sidebar.slider("Naphtha Cost ($/tonne)", 100, 400, st.session_state.get("naphtha_slider", 200), 25, key="naphtha_slider")
     production_volume = st.sidebar.number_input("Annual Volume (TPA)", 10000, 500000, 280000, 10000)
     sim_seed = st.sidebar.number_input("Simulation Seed", 0, 99999, 42, 1)
 
