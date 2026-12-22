@@ -281,7 +281,7 @@ def render_hud(sim_result, op_mode="ADVISORY (HITL)"):
     st.markdown(
         f"""
         <div class="hud-bar">
-            <div class="hud-item"><span class="pill pill-dark">BCPL · LEPETKATA</span> <span class="hud-label">CRACKER-01</span></div>
+            <div class="hud-item"><span class="pill pill-dark">PETROCHEM · UNIT-01</span> <span class="hud-label">STEAM CRACKER</span></div>
             <div class="hud-item">{mode_pill}</div>
             <div class="hud-item"><span class="hud-label">AVG COT</span> <span class="hud-val">{avg_cot}</span></div>
             <div class="hud-item"><span class="hud-label">CLOCK</span> <span class="hud-val">{now_str}</span></div>
@@ -330,7 +330,7 @@ def create_coke_chart(env_data):
 
 
 def main():
-    st.set_page_config(page_title="BCPL Cracker Intel · DRL Control", page_icon="⚙️", layout="wide")
+    st.set_page_config(page_title="PetroChem Cracker Intel · DRL Control", page_icon="⚙️", layout="wide")
     inject_custom_css()
 
     model = load_model()
@@ -338,8 +338,8 @@ def main():
         st.stop()
 
     # Sidebar Navigation & Parameters
-    st.sidebar.markdown("### 🏭 BCPL · CRACKER INTEL")
-    st.sidebar.caption("ASSAM PETROCHEMICALS · DRL")
+    st.sidebar.markdown("### 🏭 PETROCHEM INTEL")
+    st.sidebar.caption("OLEFINS & CRACKER · DRL")
     st.sidebar.markdown("---")
     nav = st.sidebar.radio(
         "01 · OPERATIONS",
@@ -387,7 +387,7 @@ def main():
     res = st.session_state.sim_result
 
     if nav == "Command Center":
-        st.markdown('<div class="page-kicker">BCPL-LEPETKATA / CRACKER-01 / MODULE 01</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-kicker">PETROCHEMICALS / STEAM CRACKER-01 / MODULE 01</div>', unsafe_allow_html=True)
         st.markdown('<div class="page-title">Cracker Optimization Command Center</div>', unsafe_allow_html=True)
         st.markdown('<div class="page-subtitle">Real-time PPO setpoint optimization, economic margin attribution & coking safety guardrails.</div>', unsafe_allow_html=True)
 
@@ -430,7 +430,7 @@ def main():
         )
 
     elif nav == "3D Digital Twin & AI":
-        st.markdown('<div class="page-kicker">BCPL-LEPETKATA / CRACKER-01 / MODULE 02</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-kicker">PETROCHEMICALS / STEAM CRACKER-01 / MODULE 02</div>', unsafe_allow_html=True)
         st.markdown('<div class="page-title">3D Furnace Digital Twin & AI Diagnostics</div>', unsafe_allow_html=True)
         st.markdown('<div class="page-subtitle">Interactive 3D radiant coil digital twin, coking anomaly detection & PPO feature attribution.</div>', unsafe_allow_html=True)
 
@@ -518,7 +518,7 @@ def main():
             """, unsafe_allow_html=True)
 
     elif nav == "Telemetry Cockpit":
-        st.markdown('<div class="page-kicker">BCPL-LEPETKATA / CRACKER-01 / MODULE 02</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-kicker">PETROCHEMICALS / STEAM CRACKER-01 / MODULE 02</div>', unsafe_allow_html=True)
         st.markdown('<div class="page-title">Telemetry Cockpit</div>', unsafe_allow_html=True)
         st.markdown('<div class="page-subtitle">Yield distribution, cumulative margin curve & discrete action frequency.</div>', unsafe_allow_html=True)
 
@@ -559,7 +559,7 @@ def main():
         st.plotly_chart(fig_act, use_container_width=True)
 
     elif nav == "Audit & Export":
-        st.markdown('<div class="page-kicker">BCPL-LEPETKATA / CRACKER-01 / MODULE 03</div>', unsafe_allow_html=True)
+        st.markdown('<div class="page-kicker">PETROCHEMICALS / STEAM CRACKER-01 / MODULE 03</div>', unsafe_allow_html=True)
         st.markdown('<div class="page-title">Compliance Audit & Telemetry Export</div>', unsafe_allow_html=True)
         st.markdown('<div class="page-subtitle">Step-by-step action attribution log and CSV export for plant engineering review.</div>', unsafe_allow_html=True)
 
@@ -586,7 +586,7 @@ def main():
             st.download_button(
                 label="📥 Export Telemetry CSV",
                 data=df.to_csv(index=False).encode("utf-8"),
-                file_name=f"bcpl_cracker_sim_seed{sim_seed}.csv",
+                file_name=f"petrochem_cracker_sim_seed{sim_seed}.csv",
                 mime="text/csv",
             )
         with col_dl2:
@@ -594,7 +594,7 @@ def main():
             base_rew = res["baseline_reward"]
             delta = ep_rew - base_rew
             report_txt = (
-                f"BCPL LEPETKATA - STEAM CRACKER-01 EXECUTIVE SHIFT REPORT\n"
+                f"PETROCHEMICALS DIVISION - STEAM CRACKER-01 EXECUTIVE SHIFT REPORT\n"
                 f"========================================================\n"
                 f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S IST')}\n"
                 f"Control Mode: {op_mode} | Simulation Seed: {sim_seed}\n"
@@ -611,7 +611,7 @@ def main():
             st.download_button(
                 label="📄 Download Executive Shift Report (.txt)",
                 data=report_txt.encode("utf-8"),
-                file_name=f"bcpl_shift_report_seed{sim_seed}.txt",
+                file_name=f"petrochem_shift_report_seed{sim_seed}.txt",
                 mime="text/plain",
             )
         st.dataframe(df, use_container_width=True, height=420)
